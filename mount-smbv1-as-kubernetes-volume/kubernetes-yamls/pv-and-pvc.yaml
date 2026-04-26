@@ -1,0 +1,67 @@
+# smb-secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: smb-credentials
+  namespace: kube-public
+data:
+  # Samba 登入的帳號密碼
+  # 記得要先做 Base64 編碼後再放進來
+  password: SMB_PASSWORD_WITH_BASE64_ENCODED
+  username: SMB_USERNAME_WITH_BASE64_ENCODED
+
+---
+# smb-pvc.yaml
+kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: smb-pvc
+  # 命名空間確定後，以下所列的元件都需部署在相同的命名空間中
+  # Deployment、Secret
+  namespace: kube-public
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      # 請在這邊調整希望 Container 可以使用多大的空間
+      storage: 100Gi
+  # 若有修改 PV 名稱，這邊請改成該 PV 名稱
+  volumeName: smb-pv
+
+---
+# smb-pv.yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  annotations:
+    pv.kubernetes.io/provisioned-by: smb.csi.k8s.io
+  # 這個名稱需與 PVC 的 `spec.volumeName` 相同
+  name: smb-pv
+spec:
+  capacity:
+    # 請在這邊調整希望 Container 可以使用多大的空間
+    storage: 100Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  mountOptions:
+    # 如果針對掛載後的資料夾與檔案權限有疑慮
+    # 可以在這邊進行調整
+    - dir_mode=0777
+    - file_mode=0777
+    # 若你的 Samba 版本不為最新版 (2.1 或 3.0)，請在這邊指定版本
+    # 一般建議使用 2.1 或 3.0 版本的 Samba 協定，以增強安全性
+    - vers=1.0
+  csi:
+    driver: smb.csi.k8s.io
+    # volumeHandle format: {smb-server-address}#{sub-dir-name}#{share-name}
+    # make sure this value is unique for every share in the cluster
+    volumeHandle: SAMBA_SERVER#/path/to/directory#smb-pv-test
+    volumeAttributes:
+      # 請輸入實際的 Samba 與資料夾位址
+      source: //SAMBA_SERVER/path/to/directory
+    nodeStageSecretRef:
+      # 使用上面建好的登入帳號密碼
+      name: smb-credentials
+      namespace: kube-public
